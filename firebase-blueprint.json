@@ -1,0 +1,171 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated operator profile and regional preferences",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "preferredRegion": {
+          "type": "string",
+          "description": "Default emergency helpline region code",
+          "enum": ["IN", "US", "EU", "GLOBAL"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "preferredRegion", "createdAt", "updatedAt"]
+    },
+    "Incident": {
+      "title": "Incident",
+      "description": "Structured Gemini-analyzed emergency incident record",
+      "type": "object",
+      "properties": {
+        "incident_id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["medical", "fire", "road_accident", "natural_disaster", "other"]
+        },
+        "urgency": {
+          "type": "string",
+          "enum": ["critical", "high", "medium", "low", "unknown"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "reviewing", "resolved"]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "locationAddress": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "people_affected": {
+          "type": "integer"
+        },
+        "inputModalities": {
+          "type": "array",
+          "description": "Modalities provided in intake (text, voice, image, document)"
+        },
+        "rawNarrativeExcerpt": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 2000
+        },
+        "urgency_reasons": {
+          "type": "array"
+        },
+        "extracted_facts": {
+          "type": "array"
+        },
+        "uncertain_information": {
+          "type": "array"
+        },
+        "missing_information": {
+          "type": "array"
+        },
+        "recommended_actions": {
+          "type": "array"
+        },
+        "emergency_services": {
+          "type": "array"
+        },
+        "confidence_notes": {
+          "type": "array"
+        },
+        "responder_briefing": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2500
+        },
+        "aiDisclaimer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "incident_id",
+        "ownerId",
+        "category",
+        "urgency",
+        "status",
+        "summary",
+        "locationAddress",
+        "inputModalities",
+        "urgency_reasons",
+        "extracted_facts",
+        "uncertain_information",
+        "missing_information",
+        "recommended_actions",
+        "emergency_services",
+        "confidence_notes",
+        "responder_briefing",
+        "aiDisclaimer",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Authenticated user profile and helpline region preference"
+    },
+    "/incidents/{incidentId}": {
+      "schema": {
+        "$ref": "#/entities/Incident"
+      },
+      "description": "Structured incident reports saved by authenticated users"
+    }
+  }
+}

@@ -1,0 +1,126 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'preferredRegion', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'preferredRegion', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.preferredRegion in ['IN', 'US', 'EU', 'GLOBAL']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncident(data) {
+      return data.keys().hasAll([
+          'incident_id', 'ownerId', 'category', 'urgency', 'status', 'summary',
+          'locationAddress', 'inputModalities', 'urgency_reasons', 'extracted_facts',
+          'uncertain_information', 'missing_information', 'recommended_actions',
+          'emergency_services', 'confidence_notes', 'responder_briefing',
+          'aiDisclaimer', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'incident_id', 'ownerId', 'category', 'urgency', 'status', 'summary',
+          'locationAddress', 'latitude', 'longitude', 'people_affected',
+          'inputModalities', 'rawNarrativeExcerpt', 'urgency_reasons',
+          'extracted_facts', 'uncertain_information', 'missing_information',
+          'recommended_actions', 'emergency_services', 'confidence_notes',
+          'responder_briefing', 'aiDisclaimer', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.incident_id)
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.category in ['medical', 'fire', 'road_accident', 'natural_disaster', 'other']
+        && data.urgency in ['critical', 'high', 'medium', 'low', 'unknown']
+        && data.status in ['active', 'reviewing', 'resolved']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 1200
+        && data.locationAddress is string && data.locationAddress.size() <= 300
+        && (!('latitude' in data) || data.latitude == null || data.latitude is number)
+        && (!('longitude' in data) || data.longitude == null || data.longitude is number)
+        && (!('people_affected' in data) || data.people_affected == null || (data.people_affected is int && data.people_affected >= 0 && data.people_affected <= 1000000))
+        && (!('rawNarrativeExcerpt' in data) || (data.rawNarrativeExcerpt is string && data.rawNarrativeExcerpt.size() <= 2000))
+        && isStringList(data.inputModalities, 6)
+        && isStringList(data.urgency_reasons, 20)
+        && isStringList(data.extracted_facts, 25)
+        && isStringList(data.uncertain_information, 20)
+        && isStringList(data.missing_information, 20)
+        && isStringList(data.recommended_actions, 20)
+        && isStringList(data.emergency_services, 12)
+        && isStringList(data.confidence_notes, 15)
+        && data.responder_briefing is string && data.responder_briefing.size() >= 1 && data.responder_briefing.size() <= 2500
+        && data.aiDisclaimer is string && data.aiDisclaimer.size() >= 1 && data.aiDisclaimer.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredRegion', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /incidents/{incidentId} {
+      allow get: if isSignedIn() && isValidId(incidentId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(incidentId)
+        && incoming().incident_id == incidentId
+        && isValidIncident(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(incidentId)
+        && isValidIncident(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'resolved'
+        && incoming().ownerId == existing().ownerId
+        && incoming().incident_id == existing().incident_id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+          (incoming().diff(existing()).affectedKeys().hasOnly(['locationAddress', 'updatedAt']))
+        );
+      allow delete: if isSignedIn() && isValidId(incidentId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

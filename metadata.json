@@ -1,0 +1,6 @@
+{
+  "name": "LIFEBridge AI",
+  "description": "From human distress to intelligent action. Multimodal Gemini-powered emergency intelligence platform transforming voice, text, images, and documents into structured incident reports and safe response guidance.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
