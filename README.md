@@ -136,17 +136,6 @@ lifebridge-ai/
    NODE_ENV=production npm start
    ```
 
-### Deployment to Google Cloud Run
-
-1. Build the application:
-   ```bash
-   npm run build
-   ```
-
-2. Ensure `GEMINI_API_KEY` is configured as a Cloud Run secret/environment variable
-3. Set `PORT=3000` (or use Cloud Run's injected `PORT`)
-4. Deploy using gcloud CLI or Cloud Console
-
 ## 🧪 Testing
 
 Run type checking:
@@ -201,7 +190,5 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ## 📞 Support
 
 For questions or support, please open an issue on GitHub or contact the maintainers.
-
----
 
 **Built with ❤️ for emergency response and societal benefit**
