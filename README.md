@@ -136,6 +136,212 @@ lifebridge-ai/
    NODE_ENV=production npm start
    ```
 
+## 🌐 Deployment Options
+
+### Option 1: Vercel (Recommended for React + Node)
+
+Vercel is excellent for this stack as it handles both the React frontend and Node.js backend seamlessly.
+
+**Steps:**
+
+1. **Install Vercel CLI**
+   ```bash
+   npm install -g vercel
+   ```
+
+2. **Login to Vercel**
+   ```bash
+   vercel login
+   ```
+
+3. **Deploy**
+   ```bash
+   vercel
+   ```
+
+4. **Add Environment Variables in Vercel Dashboard**
+   - Go to your project settings in Vercel
+   - Add `GEMINI_API_KEY` as an environment variable
+   - Add `VITE_GOOGLE_MAPS_API_KEY` (optional)
+
+5. **Deploy to Production**
+   ```bash
+   vercel --prod
+   ```
+
+**Pros:** Zero-config, automatic HTTPS, CDN, preview deployments
+**Cons:** Free tier has limitations on serverless functions
+
+---
+
+### Option 2: Railway
+
+Railway is a simple PaaS that works great for full-stack Node.js applications.
+
+**Steps:**
+
+1. **Install Railway CLI**
+   ```bash
+   npm install -g @railway/cli
+   railway login
+   ```
+
+2. **Initialize Railway**
+   ```bash
+   railway init
+   railway up
+   ```
+
+3. **Add Environment Variables**
+   ```bash
+   railway variables set GEMINI_API_KEY=your_key_here
+   railway variables set VITE_GOOGLE_MAPS_API_KEY=your_key_here
+   ```
+
+4. **Deploy**
+   ```bash
+   railway deploy
+   ```
+
+**Pros:** Simple, supports databases, free tier available
+**Cons:** Limited free tier hours
+
+---
+
+### Option 3: Render
+
+Render is another excellent option for deploying Node.js applications.
+
+**Steps:**
+
+1. **Push your code to GitHub** (already done!)
+
+2. **Create a new Web Service on Render**
+   - Go to [render.com](https://render.com)
+   - Click "New +" → "Web Service"
+   - Connect your GitHub repository
+   - Configure build settings:
+     - Build Command: `npm install && npm run build`
+     - Start Command: `npm start`
+
+3. **Add Environment Variables**
+   - In the Render dashboard, add:
+     - `GEMINI_API_KEY`
+     - `VITE_GOOGLE_MAPS_API_KEY` (optional)
+     - `NODE_ENV=production`
+
+4. **Deploy**
+   - Render will automatically deploy on every push to the main branch
+
+**Pros:** Free tier available, automatic SSL, easy GitHub integration
+**Cons:** Cold starts on free tier
+
+---
+
+### Option 4: Google Cloud Run
+
+For a more enterprise-grade solution with Google Cloud.
+
+**Steps:**
+
+1. **Install Google Cloud SDK**
+   ```bash
+   # Download from: https://cloud.google.com/sdk/docs/install
+   gcloud auth login
+   ```
+
+2. **Build Docker Image**
+   Create a `Dockerfile` in the project root:
+   ```dockerfile
+   FROM node:18-alpine
+   WORKDIR /app
+   COPY package*.json ./
+   RUN npm ci --only=production
+   COPY . .
+   RUN npm run build
+   EXPOSE 3000
+   CMD ["npm", "start"]
+   ```
+
+3. **Build and Push to Google Container Registry**
+   ```bash
+   gcloud builds submit --tag gcr.io/PROJECT-ID/lifebridge-ai
+   ```
+
+4. **Deploy to Cloud Run**
+   ```bash
+   gcloud run deploy lifebridge-ai \
+     --image gcr.io/PROJECT-ID/lifebridge-ai \
+     --platform managed \
+     --region us-central1 \
+     --allow-unauthenticated \
+     --set-env-vars GEMINI_API_KEY=your_key_here,VITE_GOOGLE_MAPS_API_KEY=your_key_here
+   ```
+
+**Pros:** Scalable, pay-per-use, integrated with Google services
+**Cons:** More complex setup, requires Google Cloud account
+
+---
+
+### Option 5: DigitalOcean App Platform
+
+Simple deployment with DigitalOcean.
+
+**Steps:**
+
+1. **Push code to GitHub**
+
+2. **Create App on DigitalOcean**
+   - Go to DigitalOcean → Apps → Create App
+   - Connect GitHub repository
+   - Configure:
+     - Build Command: `npm install && npm run build`
+     - Run Command: `npm start`
+     - Component Type: Web Service
+
+3. **Add Environment Variables**
+   - Add `GEMINI_API_KEY` and `VITE_GOOGLE_MAPS_API_KEY`
+
+4. **Deploy**
+
+**Pros:** Affordable, good performance, simple setup
+**Cons:** No free tier (starts at $5/month)
+
+---
+
+### Environment Variables Checklist
+
+Before deploying, ensure you have these environment variables configured:
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GEMINI_API_KEY` | ✅ Yes | Google Gemini API key (server-side) |
+| `VITE_GOOGLE_MAPS_API_KEY` | ❌ Optional | Google Maps API key for browser |
+| `NODE_ENV` | Recommended | Set to `production` |
+| `PORT` | Optional | Port number (defaults to 3000) |
+
+### Firebase Configuration
+
+Don't forget to set up your Firebase project:
+
+1. Go to [Firebase Console](https://console.firebase.google.com/)
+2. Create a new project or use existing
+3. Enable Firestore Database
+4. Enable Google Authentication
+5. Update Firebase config in `src/lib/firebase.ts` with your project credentials
+6. Deploy Firestore security rules from `firestore.rules`
+
+### Post-Deployment Checklist
+
+- [ ] Application loads correctly
+- [ ] Environment variables are set
+- [ ] Firebase connection works
+- [ ] Gemini API calls are successful
+- [ ] File uploads work (if enabled)
+- [ ] SSL/HTTPS is enabled
+- [ ] Authentication flow works
+- [ ] Test all core features
+
 ## 🧪 Testing
 
 Run type checking:
