@@ -221,7 +221,7 @@ Render is another excellent option for deploying Node.js applications.
    - Click "New +" → "Web Service"
    - Connect your GitHub repository
    - Configure build settings:
-     - Build Command: `npm install && npm run build`
+     - Build Command: `npm install --legacy-peer-deps && npm run build`
      - Start Command: `npm start`
 
 3. **Add Environment Variables**
