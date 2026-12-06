@@ -13,35 +13,25 @@ import {
   where,
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from './firebase';
+import {
+  clampString,
+  clampStringList,
+  sanitizeDocId,
+  normalizeRegionCode,
+  normalizeIncidentCategory,
+  normalizeUrgencyLevel,
+  validateIncidentRecord,
+} from './validation';
 import type {
   EmergencyAnalysisResult,
-  IncidentCategory,
   IncidentRecord,
   IncidentStatus,
   IntakeModality,
   RegionCode,
-  UrgencyLevel,
 } from '../types/emergency';
 
 const INCIDENTS_COLLECTION = 'incidents';
 const USERS_COLLECTION = 'users';
-
-function clampString(val: string | null | undefined, max: number): string {
-  return (val || '').trim().slice(0, max);
-}
-
-function clampStringList(list: string[] | undefined, maxItems: number, maxItemLen = 400): string[] {
-  if (!Array.isArray(list)) return [];
-  return list
-    .map((item) => String(item).trim().slice(0, maxItemLen))
-    .filter((item) => item.length > 0)
-    .slice(0, maxItems);
-}
-
-function sanitizeDocId(rawId: string): string {
-  const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 64);
-  return cleaned || `LB-${Date.now().toString(36).toUpperCase()}`;
-}
 
 export async function ensureUserProfile(
   uid: string,
@@ -54,19 +44,18 @@ export async function ensureUserProfile(
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const data = snap.data();
-      const region = data.preferredRegion as RegionCode;
-      return region === 'IN' || region === 'US' || region === 'EU' || region === 'GLOBAL'
-        ? region
-        : 'IN';
+      const region = normalizeRegionCode(data.preferredRegion as string);
+      return region;
     }
+    const normalizedRegion = normalizeRegionCode(preferredRegion);
     await setDoc(ref, {
       uid,
       displayName: clampString(displayName || 'Responder', 120) || 'Responder',
-      preferredRegion,
+      preferredRegion: normalizedRegion,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    return preferredRegion;
+    return normalizedRegion;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, userPath);
   }
@@ -98,7 +87,7 @@ export async function saveIncidentToFirestore(
   const docPath = `${INCIDENTS_COLLECTION}/${safeId}`;
   const a = record.analysis;
 
-  const payload: Record<string, unknown> = {
+  const payload: Record<string, string | number | string[] | null | ReturnType<typeof serverTimestamp>> = {
     incident_id: safeId,
     ownerId: uid,
     category: a.category,
@@ -157,8 +146,8 @@ export async function fetchUserIncidents(uid: string): Promise<IncidentRecord[]>
       const data = d.data();
       const createdTs = data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString() : new Date().toISOString();
       const updatedTs = data.updatedAt instanceof Timestamp ? data.updatedAt.toDate().toISOString() : createdTs;
-      const urgency = (data.urgency as UrgencyLevel) || 'unknown';
-      const category = (data.category as IncidentCategory) || 'other';
+      const urgency = normalizeUrgencyLevel(typeof data.urgency === 'string' ? data.urgency : undefined);
+      const category = normalizeIncidentCategory(typeof data.category === 'string' ? data.category : undefined);
       const analysis: EmergencyAnalysisResult = {
         incident_id: String(data.incident_id || d.id),
         category,
@@ -174,7 +163,7 @@ export async function fetchUserIncidents(uid: string): Promise<IncidentRecord[]>
         people_affected: typeof data.people_affected === 'number' ? data.people_affected : null,
         urgency,
         urgency_reasons: Array.isArray(data.urgency_reasons) ? data.urgency_reasons.map(String) : [],
-        risk_indicators: Array.isArray(data.urgency_reasons) ? data.urgency_reasons.map(String) : [],
+        risk_indicators: [],
         extracted_facts: Array.isArray(data.extracted_facts) ? data.extracted_facts.map(String) : [],
         uncertain_information: Array.isArray(data.uncertain_information)
           ? data.uncertain_information.map(String)
@@ -185,9 +174,7 @@ export async function fetchUserIncidents(uid: string): Promise<IncidentRecord[]>
         recommended_actions: Array.isArray(data.recommended_actions)
           ? data.recommended_actions.map(String)
           : [],
-        immediate_safety_guidance: Array.isArray(data.recommended_actions)
-          ? data.recommended_actions.map(String)
-          : [],
+        immediate_safety_guidance: [],
         who_to_contact: [],
         what_to_communicate: [],
         responder_needs_to_know: [],
@@ -219,7 +206,9 @@ export async function fetchUserIncidents(uid: string): Promise<IncidentRecord[]>
       };
     });
 
-    return items.sort(
+    // Drop malformed documents defensively instead of rendering corrupt records
+    const validItems = items.filter((item) => validateIncidentRecord(item) !== null);
+    return validItems.sort(
       (a, b) => new Date(b.createdAtIso).getTime() - new Date(a.createdAtIso).getTime()
     );
   } catch (error) {

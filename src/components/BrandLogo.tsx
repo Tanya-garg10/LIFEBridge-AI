@@ -11,7 +11,10 @@ interface BrandLogoProps {
  * - A live heartbeat line (#22D3EE)
  * - An intelligent apex connection node (#FF8A3D)
  */
-export function BrandLogo({ compact = false, iconOnly = false }: BrandLogoProps) {
+export const BrandLogo = React.memo(function BrandLogo({
+  compact = false,
+  iconOnly = false,
+}: BrandLogoProps) {
   return (
     <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
       <svg
@@ -74,4 +77,4 @@ export function BrandLogo({ compact = false, iconOnly = false }: BrandLogoProps)
       )}
     </span>
   );
-}
+});

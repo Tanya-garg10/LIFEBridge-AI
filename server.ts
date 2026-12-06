@@ -2,6 +2,7 @@ import 'dotenv/config';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import express from 'express';
 import multer from 'multer';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
@@ -244,6 +245,44 @@ const EMERGENCY_RESPONSE_SCHEMA = {
   ],
 };
 
+// Loose structural type for the Gemini JSON payload. Fields stay `unknown`
+// where the normalizer performs its own runtime validation/coercion.
+interface GeminiAnalysisJson {
+  category?: string;
+  summary?: string;
+  location?: {
+    address?: string | null;
+    latitude?: number | null;
+    longitude?: number | null;
+    location_confidence?: string;
+  } | null;
+  people_affected?: number | null;
+  urgency?: string;
+  urgency_reasons?: unknown;
+  risk_indicators?: unknown;
+  extracted_facts?: unknown;
+  uncertain_information?: unknown;
+  missing_information?: unknown;
+  recommended_actions?: unknown;
+  immediate_safety_guidance?: unknown;
+  who_to_contact?: unknown;
+  what_to_communicate?: unknown;
+  responder_needs_to_know?: unknown;
+  emergency_services?: unknown;
+  confidence_notes?: unknown;
+  audio_transcript?: {
+    text?: string | null;
+    uncertainty_notes?: unknown;
+  } | null;
+  image_observations?: {
+    observations?: unknown;
+    caveats?: unknown;
+  } | null;
+  document_highlights?: unknown;
+  responder_briefing?: string;
+  is_life_threatening_suspected?: boolean;
+}
+
 const SYSTEM_INSTRUCTION = `You are the LIFEBridge AI Emergency Intelligence Engine.
 Your purpose is to transform unstructured, distressed human descriptions (text, voice, images, documents) into verified, structured emergency intelligence and safe response guidance.
 
@@ -259,6 +298,17 @@ CRITICAL SAFETY & TRUTHFULNESS RULES:
 9. Output valid JSON strictly conforming to the provided schema. Enum fields:
    - category must be one of: medical, fire, road_accident, natural_disaster, other
    - urgency must be one of: critical, high, medium, low, unknown`;
+
+const GEMINI_REQUEST_TIMEOUT_MS = 90_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+    ),
+  ]);
+}
 
 function generateIncidentId(): string {
   const stamp = Date.now().toString(36).toUpperCase().slice(-5);
@@ -282,7 +332,7 @@ function normalizeUrgency(val: string | undefined): 'critical' | 'high' | 'mediu
   return 'unknown';
 }
 
-async function startServer() {
+export async function createApp() {
   const app = express();
   app.use(express.json({ limit: '2mb' }));
 
@@ -402,22 +452,26 @@ async function startServer() {
           const audioMime = audioFile.mimetype.split(';')[0].trim().toLowerCase();
           const base64Audio = audioFile.buffer.toString('base64');
           try {
-            const transcriptionResponse = await client.models.generateContent({
-              model: 'gemini-3.5-transcribe',
-              contents: {
-                parts: [
-                  {
-                    inlineData: {
-                      mimeType: audioMime,
-                      data: base64Audio,
+            const transcriptionResponse = await withTimeout(
+              client.models.generateContent({
+                model: 'gemini-3.5-transcribe',
+                contents: {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: audioMime,
+                        data: base64Audio,
+                      },
                     },
-                  },
-                  {
-                    text: 'Transcribe this emergency audio verbatim. If any words are muffled, cut off, or masked by background noise, mark them as [inaudible] or [uncertain] rather than guessing.',
-                  },
-                ],
-              },
-            });
+                    {
+                      text: 'Transcribe this emergency audio verbatim. If any words are muffled, cut off, or masked by background noise, mark them as [inaudible] or [uncertain] rather than guessing.',
+                    },
+                  ],
+                },
+              }),
+              GEMINI_REQUEST_TIMEOUT_MS,
+              'Audio transcription'
+            );
             transcriptText = transcriptionResponse.text?.trim() || null;
             if (!transcriptText) {
               transcriptUncertaintyNotes.push('Audio file contained little or no intelligible speech.');
@@ -507,16 +561,20 @@ async function startServer() {
           text: `${contextLines.join('\n')}\n\nAnalyze all provided inputs carefully and return the structured emergency intelligence JSON.`,
         });
 
-        const response = await client.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: { parts },
-          config: {
-            systemInstruction: SYSTEM_INSTRUCTION,
-            responseMimeType: 'application/json',
-            responseSchema: EMERGENCY_RESPONSE_SCHEMA,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
-          },
-        });
+        const response = await withTimeout(
+          client.models.generateContent({
+            model: 'gemini-4-hydrogen',
+            contents: { parts },
+            config: {
+              systemInstruction: SYSTEM_INSTRUCTION,
+              responseMimeType: 'application/json',
+              responseSchema: EMERGENCY_RESPONSE_SCHEMA,
+              thinkingConfig: { thinkingLevel: ThinkingLevel.MEDIUM },
+            },
+          }),
+          GEMINI_REQUEST_TIMEOUT_MS,
+          'Gemini emergency analysis'
+        );
 
         const rawJson = (response.text ?? '').trim();
         if (!rawJson) {
@@ -527,7 +585,16 @@ async function startServer() {
           return;
         }
 
-        const parsed = JSON.parse(rawJson);
+        let parsed: GeminiAnalysisJson;
+        try {
+          parsed = JSON.parse(rawJson) as GeminiAnalysisJson;
+        } catch {
+          res.status(502).json({
+            error: 'Gemini returned a malformed response. Please retry the analysis.',
+            code: 'GEMINI_MALFORMED_RESPONSE',
+          });
+          return;
+        }
         const incidentId = generateIncidentId();
 
         // Merge server-side transcription uncertainty notes cleanly
@@ -585,16 +652,21 @@ async function startServer() {
             text: parsed.audio_transcript?.text || transcriptText || null,
             uncertainty_notes: mergedAudioNotes,
           },
-          image_observations: {
-            observations: Array.isArray(parsed.image_observations?.observations)
-              ? parsed.image_observations.observations.map(String)
-              : [],
-            caveats: Array.isArray(parsed.image_observations?.caveats)
-              ? parsed.image_observations.caveats.map(String)
-              : imageFile
-                ? ['Image observations are preliminary visual cues only and do not prove a medical diagnosis or confirm scene safety.']
-                : [],
-          },
+          image_observations: (() => {
+            const observations = Array.isArray(parsed.image_observations?.observations)
+              ? parsed.image_observations?.observations.map(String)
+              : [];
+            const modelCaveats = Array.isArray(parsed.image_observations?.caveats)
+              ? parsed.image_observations?.caveats.map(String)
+              : [];
+            const caveats =
+              modelCaveats.length > 0
+                ? modelCaveats
+                : imageFile
+                  ? ['Image observations are preliminary visual cues only and do not prove a medical diagnosis or confirm scene safety.']
+                  : [];
+            return { observations, caveats };
+          })(),
           document_highlights: Array.isArray(parsed.document_highlights)
             ? parsed.document_highlights.map(String)
             : [],
@@ -637,18 +709,35 @@ async function startServer() {
     const distDir = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
-      app.get('/{*splat}', (_req, res) => {
+      // SPA fallback: serve index.html for any unmatched GET route so deep
+      // links keep working in production (Express 4 compatible).
+      app.use((req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          next();
+          return;
+        }
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }
   }
 
+  return app;
+}
+
+async function startServer() {
+  const app = await createApp();
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`LIFEBridge AI server running on http://0.0.0.0:${PORT}`);
   });
 }
 
-startServer().catch((err) => {
-  console.error('Failed to start server:', err);
-  process.exit(1);
-});
+const isDirectRun =
+  typeof process.argv[1] === 'string' &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isDirectRun) {
+  startServer().catch((err) => {
+    console.error('Failed to start server:', err);
+    process.exit(1);
+  });
+}

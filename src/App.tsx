@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
@@ -16,42 +16,49 @@ import {
   Menu,
   Search,
   Settings,
-  ShieldAlert,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import { BrandLogo } from './components/BrandLogo';
-import { CommandDashboard } from './components/CommandDashboard';
-import { IncidentHistory } from './components/IncidentHistory';
-import { IncidentReportView } from './components/IncidentReportView';
 import { LandingPage, type WorkspaceSection } from './components/LandingPage';
-import { ResourceLocator } from './components/ResourceLocator';
-import { RiskAndActionView } from './components/RiskAndActionView';
-import { SettingsAbout } from './components/SettingsAbout';
-import { SmartIntake } from './components/SmartIntake';
 import { useToast } from './components/ToastProvider';
 import { URGENCY_META, formatShortTimestamp } from './components/UrgencyUtils';
 import { DEMO_INCIDENTS, MEERUT_DEMO_INCIDENT, MEERUT_SAMPLE_PROMPT } from './data/demoData';
-import {
-  auth,
-  signInWithGoogle,
-  signOutUser,
-  testFirestoreConnection,
-} from './lib/firebase';
-import {
-  deleteIncidentFromFirestore,
-  ensureUserProfile,
-  fetchUserIncidents,
-  saveIncidentToFirestore,
-  updateIncidentStatusInFirestore,
-  updateUserRegionPreference,
-} from './lib/incidentStore';
 import type {
   IncidentRecord,
   IncidentStatus,
   RegionCode,
   SystemHealthStatus,
 } from './types/emergency';
+
+// Code-split workspace sections so recharts, jsPDF, firebase-heavy views and
+// the intake form stay out of the initial bundle.
+const CommandDashboard = lazy(() =>
+  import('./components/CommandDashboard').then((m) => ({ default: m.CommandDashboard }))
+);
+const SmartIntake = lazy(() =>
+  import('./components/SmartIntake').then((m) => ({ default: m.SmartIntake }))
+);
+const RiskAndActionView = lazy(() =>
+  import('./components/RiskAndActionView').then((m) => ({ default: m.RiskAndActionView }))
+);
+const IncidentHistory = lazy(() =>
+  import('./components/IncidentHistory').then((m) => ({ default: m.IncidentHistory }))
+);
+const ResourceLocator = lazy(() =>
+  import('./components/ResourceLocator').then((m) => ({ default: m.ResourceLocator }))
+);
+const IncidentReportView = lazy(() =>
+  import('./components/IncidentReportView').then((m) => ({ default: m.IncidentReportView }))
+);
+const SettingsAbout = lazy(() =>
+  import('./components/SettingsAbout').then((m) => ({ default: m.SettingsAbout }))
+);
+
+// Firebase + Firestore are heavy; load them asynchronously after first paint
+// instead of blocking the initial bundle.
+const loadFirebase = () => import('./lib/firebase');
+const loadIncidentStore = () => import('./lib/incidentStore');
 
 const SIDEBAR_ITEMS: Array<{
   id: Exclude<WorkspaceSection, 'landing'>;
@@ -100,7 +107,6 @@ export default function App() {
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
 
   useEffect(() => {
-    testFirestoreConnection().catch(() => {});
     fetch('/api/health')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -110,30 +116,46 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      setAuthReady(true);
-      if (nextUser) {
-        try {
-          const savedRegion = await ensureUserProfile(
-            nextUser.uid,
-            nextUser.displayName || nextUser.email || 'Operator',
-            'IN'
-          );
-          setRegion(savedRegion);
-          const remoteItems = await fetchUserIncidents(nextUser.uid);
-          setFirestoreIncidents(remoteItems);
-          if (remoteItems.length > 0) {
-            setSelectedIncidentId(remoteItems[0].id);
+    let unsubscribe: (() => void) | undefined;
+    let disposed = false;
+    (async () => {
+      try {
+        const [{ auth, testFirestoreConnection }, { onAuthStateChanged }, store] =
+          await Promise.all([loadFirebase(), import('firebase/auth'), loadIncidentStore()]);
+        if (disposed) return;
+        testFirestoreConnection().catch(() => {});
+        unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+          setUser(nextUser);
+          setAuthReady(true);
+          if (nextUser) {
+            try {
+              const savedRegion = await store.ensureUserProfile(
+                nextUser.uid,
+                nextUser.displayName || nextUser.email || 'Operator',
+                'IN'
+              );
+              setRegion(savedRegion);
+              const remoteItems = await store.fetchUserIncidents(nextUser.uid);
+              setFirestoreIncidents(remoteItems);
+              if (remoteItems.length > 0) {
+                setSelectedIncidentId(remoteItems[0].id);
+              }
+            } catch (err) {
+              console.error('Auth/Firestore sync error:', err);
+            }
+          } else {
+            setFirestoreIncidents([]);
           }
-        } catch (err) {
-          console.error('Auth/Firestore sync error:', err);
-        }
-      } else {
-        setFirestoreIncidents([]);
+        });
+      } catch (err) {
+        console.error('Failed to initialize Firebase:', err);
+        setAuthReady(true);
       }
-    });
-    return unsubscribe;
+    })();
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
   }, []);
 
   const allIncidents = useMemo(() => {
@@ -183,6 +205,7 @@ export default function App() {
     pushToast({ tone: 'info', title: `Emergency Region Set: ${nextRegion}` });
     if (user) {
       try {
+        const { updateUserRegionPreference } = await loadIncidentStore();
         await updateUserRegionPreference(
           user.uid,
           user.displayName || user.email || 'Operator',
@@ -198,6 +221,7 @@ export default function App() {
     let savedRecord = record;
     if (user) {
       try {
+        const { saveIncidentToFirestore } = await loadIncidentStore();
         savedRecord = await saveIncidentToFirestore(user.uid, record);
         setFirestoreIncidents((prev) => [savedRecord, ...prev]);
         pushToast({
@@ -246,6 +270,7 @@ export default function App() {
     }
 
     if (user && target.persistedInFirestore) {
+      const { updateIncidentStatusInFirestore } = await loadIncidentStore();
       await updateIncidentStatusInFirestore(incidentId, nextStatus);
       setFirestoreIncidents((prev) =>
         prev.map((item) =>
@@ -270,6 +295,7 @@ export default function App() {
   const handleDeleteIncident = async (incident: IncidentRecord) => {
     if (incident.source === 'demo_simulation') return;
     if (user && incident.persistedInFirestore) {
+      const { deleteIncidentFromFirestore } = await loadIncidentStore();
       await deleteIncidentFromFirestore(incident.id);
       setFirestoreIncidents((prev) => prev.filter((item) => item.id !== incident.id));
     } else {
@@ -286,6 +312,7 @@ export default function App() {
 
   const handleSignIn = async () => {
     try {
+      const { signInWithGoogle } = await loadFirebase();
       await signInWithGoogle();
       setProfileOpen(false);
       pushToast({
@@ -303,6 +330,7 @@ export default function App() {
   };
 
   const handleSignOut = async () => {
+    const { signOutUser } = await loadFirebase();
     await signOutUser();
     setProfileOpen(false);
     pushToast({ tone: 'info', title: 'Signed Out' });
@@ -312,6 +340,19 @@ export default function App() {
     e.preventDefault();
     navigateTo('monitoring');
   };
+
+  // Debounced search handler to prevent excessive filtering
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    },
+    []
+  );
+  const debouncedSearchHandler = useCallback((query: string) => {
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    searchTimeoutRef.current = setTimeout(() => setGlobalSearchQuery(query), 300);
+  }, []);
 
   if (section === 'landing') {
     return (
@@ -533,7 +574,7 @@ export default function App() {
                   type="text"
                   aria-label="Search incidents"
                   value={globalSearchQuery}
-                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                  onChange={(e) => debouncedSearchHandler(e.target.value)}
                   placeholder="Search incidents..."
                   className="w-full rounded-lg bg-[#0B1220] border border-slate-800 focus:border-[#22D3EE] focus:outline-none pl-8 pr-3 py-1.5 text-xs text-[#F8FAFC] placeholder:text-[#94A3B8]/60"
                 />
@@ -692,6 +733,13 @@ export default function App() {
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.18 }}
             >
+              <Suspense
+                fallback={
+                  <div className="bg-[#101B2D] border border-slate-800 rounded-xl p-12 text-center text-sm text-[#94A3B8]">
+                    Loading module...
+                  </div>
+                }
+              >
               {section === 'overview' && (
                 <CommandDashboard
                   incidents={allIncidents}
@@ -734,7 +782,7 @@ export default function App() {
                   region={region}
                   onRegionChange={handleRegionChange}
                   mapsConfigured={Boolean(
-                    health?.mapsConfigured || import.meta.env.VITE_GOOGLE_MAPS_API_KEY
+                    health?.mapsConfigured || (import.meta as { env?: { VITE_GOOGLE_MAPS_API_KEY?: string } }).env?.VITE_GOOGLE_MAPS_API_KEY
                   )}
                 />
               )}
@@ -757,6 +805,7 @@ export default function App() {
                   onSignOut={handleSignOut}
                 />
               )}
+              </Suspense>
             </motion.div>
           </AnimatePresence>
         </main>

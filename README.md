@@ -344,9 +344,16 @@ Don't forget to set up your Firebase project:
 
 ## 🧪 Testing
 
-Run type checking:
+Run the full test suite (unit, integration, and component tests via Vitest + React Testing Library):
 ```bash
-npm run lint
+npm test
+```
+
+Other test commands:
+```bash
+npm run test:watch      # Watch mode
+npm run test:coverage   # Coverage report
+npm run lint            # TypeScript type checking
 ```
 
 Clean build artifacts:
@@ -363,6 +370,9 @@ npm run clean
 | `npm start` | Start production server |
 | `npm run preview` | Preview production build locally |
 | `npm run lint` | Run TypeScript type checking |
+| `npm test` | Run the Vitest test suite once |
+| `npm run test:watch` | Run tests in watch mode |
+| `npm run test:coverage` | Run tests with coverage report |
 | `npm run clean` | Remove build artifacts |
 
 ## 🔐 Security

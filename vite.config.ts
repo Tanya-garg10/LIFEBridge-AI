@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
+import {defineConfig} from 'vitest/config';
 
 export default defineConfig(() => {
   return {
@@ -33,12 +33,27 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    css: {
+      // Tailwind v4 is handled by @tailwindcss/vite; no PostCSS pipeline needed.
+      postcss: { plugins: [] },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
       // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      setupFiles: ['./src/__tests__/setup.ts'],
+      include: ['src/**/*.test.{ts,tsx}', 'server.test.ts'],
+      coverage: {
+        provider: 'v8' as const,
+        reporter: ['text', 'html'],
+        include: ['src/lib/**', 'src/components/**', 'server.ts'],
+      },
     },
   };
 });

@@ -6,7 +6,7 @@ export const CATEGORY_LABELS: Record<IncidentCategory, string> = {
   road_accident: 'Road Accident',
   natural_disaster: 'Natural Disaster',
   other: 'Other Emergency',
-};
+} as const;
 
 export const URGENCY_META: Record<
   UrgencyLevel,
@@ -59,7 +59,7 @@ export const URGENCY_META: Record<
     borderClass: 'border-[#94A3B8]/30',
     hex: '#94A3B8',
   },
-};
+} as const;
 
 export const STATUS_META: Record<
   IncidentStatus,
@@ -83,7 +83,7 @@ export const STATUS_META: Record<
     surfaceClass: 'bg-[#10B981]/10',
     borderClass: 'border-[#10B981]/30',
   },
-};
+} as const;
 
 export function formatShortTimestamp(iso: string): string {
   try {

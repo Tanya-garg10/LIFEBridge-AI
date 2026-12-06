@@ -69,9 +69,9 @@ let connectionTested = false;
 
 export async function testFirestoreConnection(): Promise<boolean> {
   if (connectionTested) return true;
-  connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    connectionTested = true;
     return true;
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
@@ -79,6 +79,7 @@ export async function testFirestoreConnection(): Promise<boolean> {
       return false;
     }
     // Permission denied on /test/connection simply confirms server reachability
+    connectionTested = true;
     return true;
   }
 }

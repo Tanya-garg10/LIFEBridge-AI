@@ -16,6 +16,7 @@ import {
   Type as TypeIcon,
   Upload,
 } from 'lucide-react';
+import { apiErrorToAppError, getUserErrorMessage, handleError } from '../lib/errorHandler';
 import { AI_TRIBUTE_DISCLAIMER, MEERUT_SAMPLE_PROMPT } from '../data/demoData';
 import type {
   EmergencyAnalysisResult,
@@ -358,16 +359,17 @@ export const SmartIntake: React.FC<SmartIntakeProps> = ({
         body: formData,
       });
 
-      const payload = await res.json();
+      const payload = await res.json().catch(() => null);
       if (!res.ok) {
+        const appError = apiErrorToAppError(res.status, payload);
         setSubmitError({
-          message: payload?.error || `Analysis failed with status ${res.status}.`,
-          code: payload?.code,
+          message: appError.message,
+          code: appError.code,
         });
         pushToast({
           tone: 'error',
           title: 'Analysis Failed',
-          description: payload?.error || 'Could not process emergency inputs.',
+          description: appError.message,
         });
         return;
       }
@@ -400,11 +402,12 @@ export const SmartIntake: React.FC<SmartIntakeProps> = ({
       });
       await onAnalysisComplete(record);
     } catch (err) {
-      setSubmitError({
-        message:
-          err instanceof Error
-            ? `Network error contacting server: ${err.message}`
-            : 'Failed to connect to emergency analysis API.',
+      const appError = handleError(err, 'analyze-emergency');
+      setSubmitError({ message: getUserErrorMessage(appError) });
+      pushToast({
+        tone: 'error',
+        title: 'Analysis Failed',
+        description: getUserErrorMessage(appError),
       });
     } finally {
       setIsSubmitting(false);

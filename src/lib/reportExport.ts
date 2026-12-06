@@ -1,4 +1,3 @@
-import { jsPDF } from 'jspdf';
 import type { IncidentRecord } from '../types/emergency';
 
 export function formatIncidentPlainText(record: IncidentRecord): string {
@@ -53,7 +52,9 @@ export function formatIncidentPlainText(record: IncidentRecord): string {
   return lines.join('\n');
 }
 
-export function downloadIncidentPdf(record: IncidentRecord): void {
+export async function downloadIncidentPdf(record: IncidentRecord): Promise<void> {
+  // jsPDF is heavy (~350KB); load it on demand so it stays out of the main bundle.
+  const { jsPDF } = await import('jspdf');
   const doc = new jsPDF({ unit: 'pt', format: 'a4' });
   const a = record.analysis;
   const pageWidth = doc.internal.pageSize.getWidth();

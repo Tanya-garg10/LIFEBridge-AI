@@ -32,6 +32,7 @@ export const IncidentReportView: React.FC<IncidentReportViewProps> = ({
 }) => {
   const { pushToast } = useToast();
   const [copied, setCopied] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
 
   if (!incident) {
     return (
@@ -76,13 +77,25 @@ export const IncidentReportView: React.FC<IncidentReportViewProps> = ({
     }
   };
 
-  const handleDownloadPdf = () => {
-    downloadIncidentPdf(incident);
-    pushToast({
-      tone: 'success',
-      title: 'PDF Report Downloaded',
-      description: `LIFEBridge-Report-${incident.incident_id}.pdf`,
-    });
+  const handleDownloadPdf = async () => {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      await downloadIncidentPdf(incident);
+      pushToast({
+        tone: 'success',
+        title: 'PDF Report Downloaded',
+        description: `LIFEBridge-Report-${incident.incident_id}.pdf`,
+      });
+    } catch {
+      pushToast({
+        tone: 'error',
+        title: 'PDF Export Failed',
+        description: 'Could not generate the PDF. Try Copy Report or Print instead.',
+      });
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
   const handleShare = async () => {
@@ -139,10 +152,11 @@ export const IncidentReportView: React.FC<IncidentReportViewProps> = ({
           <button
             type="button"
             onClick={handleDownloadPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#22D3EE] hover:bg-[#38dcf5] text-[#070B14] font-semibold text-xs transition-colors cursor-pointer"
+            disabled={pdfBusy}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#22D3EE] hover:bg-[#38dcf5] disabled:opacity-60 text-[#070B14] font-semibold text-xs transition-colors cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            Download PDF
+            {pdfBusy ? 'Generating…' : 'Download PDF'}
           </button>
 
           <button
